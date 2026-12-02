@@ -21,7 +21,7 @@ export type Evidence = {
   question: string;
   options: string[];
   answer: number;
-  hint: string;
+  hint?: string;
   explanation: string;
   points: number;
 };

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowRight, Clock3, Eye } from "lucide-react";
+import { ArrowRight, Eye } from "lucide-react";
 import HomePage from "@/features/home/home-page";
 import {
   activeCase as fallbackCase,
@@ -287,7 +287,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   const [inferenceNotice, setInferenceNotice] = useState("");
   const [storyCharacters, setStoryCharacters] = useState(0);
   const [lockInput, setLockInput] = useState("");
-  const [securityRemaining, setSecurityRemaining] = useState(60);
+  const securityRemainingRef = useRef(60);
   const [cameraSequence, setCameraSequence] = useState<string[]>([]);
   const [activeDepartment, setActiveDepartment] = useState("");
   const [departmentChoice, setDepartmentChoice] = useState("");
@@ -686,16 +686,13 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   useEffect(() => {
     if (g.screen !== "security" || g.cctvPuzzleSolved) return;
     const timer = window.setInterval(() => {
-      setSecurityRemaining((remaining) => {
-        if (remaining <= 1) {
-          setCameraSequence([]);
-          setSceneToast(
-            "Tuấn sắp quay lại. Thử sắp xếp lại nhật ký, tiến trình điều tra vẫn được giữ.",
-          );
-          return 60;
-        }
-        return remaining - 1;
-      });
+      if (securityRemainingRef.current <= 1) {
+        setCameraSequence([]);
+        setSceneToast(
+          "Tuấn sắp quay lại. Thử sắp xếp lại nhật ký, tiến trình điều tra vẫn được giữ.",
+        );
+        securityRemainingRef.current = 60;
+      } else securityRemainingRef.current -= 1;
     }, 1000);
     return () => window.clearInterval(timer);
   }, [g.screen, g.cctvPuzzleSolved]);
@@ -817,7 +814,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
         setSelectedKitchenPair("");
         setLockInput("");
         setCameraSequence([]);
-        setSecurityRemaining(60);
+        securityRemainingRef.current = 60;
         setNow(0);
         setTimeoutPhase(0);
         setG({ ...initialState, screen: "story" });
@@ -962,7 +959,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
     const firstEntry = !g.doorUnlocked;
     mutate({ doorUnlocked: true, screen: "security" });
     if (firstEntry) {
-      setSecurityRemaining(60);
+      securityRemainingRef.current = 60;
       setCameraSequence([]);
     }
     setSceneToast("");
@@ -1058,6 +1055,12 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
     }
   };
   const useHint = async () => {
+    setNotice("");
+    const hint = current.hint?.trim();
+    if (!hint) {
+      setNotice(`Chưa có gợi ý cho ${current.title}.`);
+      return;
+    }
     if (g.usedHints >= 3) {
       setNotice("Đã dùng hết 3 gợi ý trong lượt này.");
       return;
@@ -1080,7 +1083,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
           }),
         });
     } catch {}
-    setNotice(current.hint);
+    setNotice(hint);
     window.setTimeout(() => setNotice(""), 5500);
   };
   const completeDragConnection = async (targetId: string) => {
@@ -1312,6 +1315,19 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                     </button>
                   </div>
                 </section>
+                {g.screen !== "home" && (
+                  <button
+                    type="button"
+                    className="btn btn-quiet settings-home-button"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      reset();
+                      router.push("/home", { scroll: false });
+                    }}
+                  >
+                    ← THOÁT VỀ TRANG HOME
+                  </button>
+                )}
               </section>
             </div>
           )}
@@ -1415,7 +1431,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   return (
     <div
       className={`shell ${g.screen === "home" ? "legacy-theme" : "game-theme"} ${reducedMotion ? "motion-reduced" : ""}`}
-      data-case-active={g.screen !== "home" && g.screen !== "report"}
+      data-case-active={g.screen !== "home"}
       data-interaction-pulse={interactionPulse}
       onClickCapture={(event) => {
         if ((event.target as HTMLElement).closest("button")) {
@@ -1701,16 +1717,6 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                 Tuấn đã cấp phiên xem lại có ghi nhật ký. Sắp xếp các đoạn
                 CAM-02 từ sớm đến muộn.
               </p>
-            </div>
-            <div className="stat timer-stat">
-              <strong>
-                {g.cctvPuzzleSolved
-                  ? "READY"
-                  : `${String(Math.floor(securityRemaining / 60)).padStart(2, "0")}:${String(securityRemaining % 60).padStart(2, "0")}`}
-              </strong>
-              <small>
-                {g.cctvPuzzleSolved ? "PLAYBACK" : "TUẤN QUAY LẠI SAU"}
-              </small>
             </div>
           </div>
           {!g.cctvPuzzleSolved ? (
@@ -2216,16 +2222,6 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
             </div>
             <div className="stats">
               <div className="stat">
-                <strong>{time}</strong>
-                <small>
-                  <Clock3
-                    size={10}
-                    style={{ verticalAlign: "middle", marginRight: 4 }}
-                  />
-                  CÒN LẠI
-                </small>
-              </div>
-              <div className="stat">
                 <strong>{g.score.toString().padStart(3, "0")}</strong>
                 <small>ĐIỂM</small>
               </div>
@@ -2249,6 +2245,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                     key={e.id}
                     className={`evidence-tab ${e.id === selected ? "active" : ""} ${g.collected.includes(e.id) ? "selected" : ""}`}
                     onClick={() => {
+                      setNotice("");
                       setSelected(e.id);
                       setChoice(null);
                       setFeedback(null);
@@ -2344,10 +2341,10 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                     size={13}
                     style={{ verticalAlign: "middle", marginRight: 6 }}
                   />
-                  GỢI Ý ({g.usedHints}/3)
+                  GỢI Ý CHO {current.id} · {g.usedHints}/3
                 </button>
               </div>
-              {notice && <div className="feedback bad">{notice}</div>}
+              {notice && <div className="hint-result" role="status"><strong>GỢI Ý · {current.title}</strong><span>{notice}</span></div>}
             </section>
             <aside className="panel side-panel analysis">
               <div className="micro">INVESTIGATION STATUS</div>
@@ -2370,9 +2367,6 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                   </span>
                 </strong>
                 <small>LIÊN KẾT ĐÚNG</small>
-              </div>
-              <div className="notice" style={{ marginTop: 14 }}>
-                Gợi ý trừ 2 điểm. Tối đa 3 lần cho mỗi lượt.
               </div>
               <button
                 className="btn"
@@ -2569,10 +2563,6 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
               </p>
             </div>
             <div className="stats">
-              <div className="stat">
-                <strong>{time}</strong>
-                <small>THỜI GIAN CÒN</small>
-              </div>
               <div className="stat">
                 <strong>{g.score}</strong>
                 <small>ĐIỂM HIỆN TẠI</small>
