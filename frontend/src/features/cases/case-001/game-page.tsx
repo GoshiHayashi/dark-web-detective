@@ -293,6 +293,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   const [departmentObjects, setDepartmentObjects] = useState<string[]>([]);
   const [sceneToast, setSceneToast] = useState("");
   const [interactionPulse, setInteractionPulse] = useState(0);
+  const [timeoutPhase, setTimeoutPhase] = useState(0);
   const company = remoteCase?.content?.company ?? fallbackCompany;
   const evidence = remoteCase?.content?.evidence ?? fallbackEvidence;
   const links = remoteCase?.content?.links ?? fallbackLinks;
@@ -697,6 +698,15 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
         : { ...cur, timeRemaining };
     });
   }, [now]);
+  useEffect(() => {
+    if (g.screen !== "report" || g.ending !== "unsolved") return;
+    const timers = [
+      window.setTimeout(() => setTimeoutPhase(1), 900),
+      window.setTimeout(() => setTimeoutPhase(2), 2600),
+      window.setTimeout(() => setTimeoutPhase(3), 4400),
+    ];
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [g.screen, g.ending]);
   const mutate = (patch: Partial<GameState>) =>
     setG((cur) => ({ ...cur, ...patch }));
   const penalizeTime = (seconds: number, reason: string) => {
@@ -773,6 +783,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
         setCameraSequence([]);
         setSecurityRemaining(60);
         setNow(0);
+        setTimeoutPhase(0);
         setG({ ...initialState, screen: "story" });
         window.scrollTo({ top: 0, behavior: "smooth" });
         setOpeningCase(false);
@@ -2635,6 +2646,30 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
         </main>
       )}
       {g.screen === "report" && (
+        g.ending === "unsolved" ? (
+          <main className="timeout-report">
+            <section className="timeout-ending-card">
+              <div className="eyebrow">CASE #001 · CA ĐIỀU TRA BUỔI TRƯA</div>
+              <div className="ending-mark"><Image unoptimized className="ending-pixel-icon" src={assetUrl("/assets/pixel/ui/clock.png")} alt="" width={56} height={56} />HẾT THỜI GIAN</div>
+              <h1>ĐÃ TỚI GIỜ LÀM VIỆC</h1>
+              <p className="case-copy">Bạn chưa kịp xác định ai đã lấy bánh. Ca điều tra buổi trưa kết thúc; hiện trường sẽ không còn được giữ nguyên.</p>
+              <div className="timeout-clock-stamp">12:30 PM <span>·</span> HỒ SƠ TẠM ĐÓNG</div>
+            </section>
+            <section className="timeout-story" aria-label="Diễn biến khi hết giờ">
+              <div className="timeout-story-heading"><span className="eyebrow">DIỄN BIẾN TẠI HIỆN TRƯỜNG</span><span>{timeoutPhase}/3</span></div>
+              <div className="timeout-scenes">
+                {timeoutPhase >= 1 && <article className="timeout-scene"><Image unoptimized src={assetUrl("/assets/pixel/characters/thanh-maintenance.png")} alt="Nhân viên vệ sinh" width={92} height={92} /><div><span className="micro">12:30 · PHÒNG BẾP</span><h2>Nhân viên vệ sinh đã tới</h2><p>Họ bắt đầu lau dọn phòng bếp. Những dấu vết bạn chưa kịp ghi nhận bị xóa khỏi hiện trường.</p></div></article>}
+                {timeoutPhase >= 2 && <article className="timeout-scene"><Image unoptimized src={assetUrl("/assets/pixel/characters/tuan-cctv.png")} alt="Nhân viên camera" width={92} height={92} /><div><span className="micro">12:33 · PHÒNG CAMERA</span><h2>Bạn bị phát hiện xem camera</h2><p>Nhân viên camera phát hiện phiên xem trái phép và khóa quyền truy cập. Bạn không thể tiếp tục kiểm tra đoạn ghi hình.</p></div></article>}
+                {timeoutPhase >= 3 && <article className="timeout-scene timeout-return"><Image unoptimized src={assetUrl("/assets/pixel/characters/player/idle.png")} alt="Điều tra viên" width={92} height={92} /><div><span className="micro">HỒ SƠ #001 · CHƯA CÓ KẾT LUẬN</span><h2>Bực tức, bạn đành quay lại làm việc</h2><p>Không đủ thời gian và manh mối để tìm ra người lấy bánh. Bạn ngậm ngùi trở về bàn làm việc; hồ sơ này khép lại mà chưa xác định được thủ phạm.</p></div></article>}
+              </div>
+              <div className="timeout-actions">
+                <button className="btn btn-primary" onClick={startMainStory}>NHẬN CA MỚI · BẮT ĐẦU LẠI TỪ ĐẦU <ArrowRight size={15} /></button>
+                <button className="btn btn-quiet" onClick={reset}>VỀ TRANG CHỦ</button>
+              </div>
+              <p className="timeout-reset-note">Tiến độ, vật chứng ghép và thời gian của lượt chơi này sẽ được xóa khi bắt đầu lại.</p>
+            </section>
+          </main>
+        ) : (
         <main className="report-layout">
           <section className="ending">
             <div className="eyebrow">{company.name} / CASE #001</div>
@@ -2677,9 +2712,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                 ? "Bạn đã đối chất đúng người. Quốc Bảo thừa nhận đã ăn bánh và đồng ý bồi thường 350.000 VNĐ."
                 : g.ending === "wrong"
                   ? "Bạn buộc tội nhầm người. Thu Hà và Minh Anh có bằng chứng xác nhận lời khai; hãy xem lại các mâu thuẫn."
-                  : g.ending === "unsolved"
-                    ? "THẤT BẠI — ca làm buổi trưa đã kết thúc trước khi bạn tìm ra người lấy bánh. Hồ sơ này không lưu tiến độ; hãy bắt đầu lại từ đầu vào ca làm buổi chiều."
-                    : "Bạn chọn đúng Quốc Bảo nhưng cần thêm bằng chứng đối chất để xác nhận lời khai mâu thuẫn."}
+                  : "Bạn chọn đúng Quốc Bảo nhưng cần thêm bằng chứng đối chất để xác nhận lời khai mâu thuẫn."}
             </p>
             <div className="score">
               {g.score}
@@ -2759,6 +2792,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
           </div>
           {stepNav}
         </main>
+        )
       )}
       {g.screen === "kitchen" &&
         selectedKitchenItem &&
