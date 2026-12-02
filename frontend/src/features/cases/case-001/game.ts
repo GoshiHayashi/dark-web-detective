@@ -43,6 +43,9 @@ export type GameState = {
   reportSubmitted: boolean;
   kitchenClues: string[];
   doorUnlocked: boolean;
+  securityNoteFound: boolean;
+  securityTimeRemaining: number;
+  securitySnakeScore: number;
   cctvPuzzleSolved: boolean;
   completedDepartments: string[];
 };
@@ -101,6 +104,9 @@ export const initialState: GameState = {
   reportSubmitted: false,
   kitchenClues: [],
   doorUnlocked: false,
+  securityNoteFound: false,
+  securityTimeRemaining: 300,
+  securitySnakeScore: 0,
   cctvPuzzleSolved: false,
   completedDepartments: [],
 };

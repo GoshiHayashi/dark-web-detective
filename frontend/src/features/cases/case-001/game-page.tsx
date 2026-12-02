@@ -49,6 +49,14 @@ const steps: Screen[] = [
   "verdict",
   "report",
 ];
+type SnakePoint = { x: number; y: number };
+const SNAKE_GRID_SIZE = 14;
+const SNAKE_START: SnakePoint[] = [
+  { x: 5, y: 7 },
+  { x: 4, y: 7 },
+  { x: 3, y: 7 },
+];
+const SNAKE_FOOD_START: SnakePoint = { x: 8, y: 7 };
 function isScreenUnlocked(screen: Screen, state: GameState) {
   const index = steps.indexOf(screen);
   if (index < 0) return false;
@@ -56,7 +64,7 @@ function isScreenUnlocked(screen: Screen, state: GameState) {
   if (!state.investigationStarted) return false;
   if (index <= 2) return true;
   if (index === 3) return state.kitchenClues.length >= 5;
-  if (index === 4) return state.doorUnlocked;
+  if (index === 4) return state.securityNoteFound && state.doorUnlocked;
   if (index === 5) return state.cctvPuzzleSolved;
   if (index === 6) return state.completedDepartments.length === 3;
   if (index === 7) return state.completedDepartments.length === 3;
@@ -107,12 +115,6 @@ const portraitArtwork: Record<string, { still: string; talking: string }> = {
     still: "/assets/pixel/characters/thanh-maintenance.png",
     talking: "/assets/pixel/characters/talking/thanh-talking.png",
   },
-};
-const cctvArtwork: Record<string, string> = {
-  "10:45": "/assets/pixel/characters/cctv/thu-ha-10-45.png",
-  "11:05": "/assets/pixel/characters/cctv/minh-anh-11-05.png",
-  "11:20": "/assets/pixel/characters/cctv/quoc-bao-11-20.png",
-  "11:42": "/assets/pixel/characters/cctv/quoc-bao-11-42.png",
 };
 const storyIntro =
   "Thứ Hai, 12 giờ trưa, một ngày làm việc bình thường tại Công ty Mất Gì Cũng Tìm — cho đến khi chiếc bánh kem 350.000 VNĐ bạn cất trong tủ lạnh biến mất. Camera phòng bếp ngừng hoạt động. Không ai nhận đã nhìn thấy gì, và chẳng ai chịu nhận đã ăn bánh. Bạn là nhân viên An ninh mạng của Phòng Điều tra nội bộ. Đây có thể không phải một cuộc tấn công mạng, nhưng chắc chắn là một vụ án cần điều tra.";
@@ -198,14 +200,6 @@ const craftItemNumbers: Record<string, string> = {
   K01: "01", K02: "02", K03: "03", K04: "04", MAP: "05", K05: "06", K06: "07",
   R01: "08", R02: "09", R03: "10",
 };
-const cameraClips = [
-  { time: "10:45", description: "Người áo hồng đi từ hành lang về phía bếp." },
-  { time: "11:05", description: "Người áo xanh cầm cốc cà phê đi vào bếp." },
-  {
-    time: "11:20",
-    description: "Người áo xanh đậm mang hộp nhựa vào khu bếp.",
-  },
-];
 let interactionVolume = 0.35;
 function playSoundEffect(kind: "tap" | "success" = "tap") {
   if (interactionVolume <= 0 || typeof window === "undefined") return;
@@ -249,6 +243,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   const lastSavedRef = useRef("");
   const saveTimerRef = useRef<number | null>(null);
   const [selected, setSelected] = useState("K01");
+  const [evidencePanelOpen, setEvidencePanelOpen] = useState(false);
   const [choice, setChoice] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<"right" | "wrong" | null>(null);
   const [caseMusic, setCaseMusic] = useState<HTMLAudioElement | null>(null);
@@ -287,8 +282,15 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   const [inferenceNotice, setInferenceNotice] = useState("");
   const [storyCharacters, setStoryCharacters] = useState(0);
   const [lockInput, setLockInput] = useState("");
-  const securityRemainingRef = useRef(60);
-  const [cameraSequence, setCameraSequence] = useState<string[]>([]);
+  const [corridorPhase, setCorridorPhase] = useState(0);
+  const [securityNoteOpen, setSecurityNoteOpen] = useState(false);
+  const [snakeBody, setSnakeBody] = useState<SnakePoint[]>(SNAKE_START);
+  const snakeBodyRef = useRef<SnakePoint[]>(SNAKE_START);
+  const [snakeFood, setSnakeFood] = useState<SnakePoint>(SNAKE_FOOD_START);
+  const snakeFoodRef = useRef<SnakePoint>(SNAKE_FOOD_START);
+  const snakeDirectionRef = useRef<SnakePoint>({ x: 1, y: 0 });
+  const snakeScoreRef = useRef(0);
+  const [snakeStarted, setSnakeStarted] = useState(false);
   const [activeDepartment, setActiveDepartment] = useState("");
   const [departmentChoice, setDepartmentChoice] = useState("");
   const [departmentObjects, setDepartmentObjects] = useState<string[]>([]);
@@ -685,17 +687,107 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   }, [g.screen]);
   useEffect(() => {
     if (g.screen !== "security" || g.cctvPuzzleSolved) return;
+    if (g.securityTimeRemaining <= 0) {
+      setG((current) => ({
+        ...current,
+        investigationStarted: false,
+        ending: "unsolved",
+        reportSubmitted: true,
+        screen: "report",
+      }));
+      return;
+    }
     const timer = window.setInterval(() => {
-      if (securityRemainingRef.current <= 1) {
-        setCameraSequence([]);
-        setSceneToast(
-          "Tuấn sắp quay lại. Thử sắp xếp lại nhật ký, tiến trình điều tra vẫn được giữ.",
-        );
-        securityRemainingRef.current = 60;
-      } else securityRemainingRef.current -= 1;
+      let expired = false;
+      setG((current) => {
+        if (current.screen !== "security" || current.cctvPuzzleSolved) return current;
+        if (current.securityTimeRemaining <= 1) {
+          expired = true;
+          return {
+            ...current,
+            securityTimeRemaining: 0,
+            investigationStarted: false,
+            ending: "unsolved",
+            reportSubmitted: true,
+            screen: "report",
+          };
+        }
+        return { ...current, securityTimeRemaining: current.securityTimeRemaining - 1 };
+      });
+      if (expired) setTimeoutPhase(0);
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [g.screen, g.cctvPuzzleSolved]);
+  }, [g.screen, g.cctvPuzzleSolved, g.securityTimeRemaining]);
+  useEffect(() => {
+    if (g.screen !== "security" || g.cctvPuzzleSolved) return;
+    snakeScoreRef.current = g.securitySnakeScore;
+    const directions: Record<string, SnakePoint> = {
+      ArrowUp: { x: 0, y: -1 }, w: { x: 0, y: -1 },
+      ArrowDown: { x: 0, y: 1 }, s: { x: 0, y: 1 },
+      ArrowLeft: { x: -1, y: 0 }, a: { x: -1, y: 0 },
+      ArrowRight: { x: 1, y: 0 }, d: { x: 1, y: 0 },
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const next = directions[event.key] ?? directions[event.key.toLowerCase()];
+      if (!next) return;
+      event.preventDefault();
+      const current = snakeDirectionRef.current;
+      if (next.x === -current.x && next.y === -current.y) return;
+      snakeDirectionRef.current = next;
+      setSnakeStarted(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const timer = snakeStarted ? window.setInterval(() => {
+      const direction = snakeDirectionRef.current;
+      const currentBody = snakeBodyRef.current;
+      const head = currentBody[0];
+      const nextHead = { x: head.x + direction.x, y: head.y + direction.y };
+      const ate = nextHead.x === snakeFoodRef.current.x && nextHead.y === snakeFoodRef.current.y;
+      const collision =
+        nextHead.x < 0 || nextHead.y < 0 ||
+        nextHead.x >= SNAKE_GRID_SIZE || nextHead.y >= SNAKE_GRID_SIZE ||
+        currentBody.slice(0, ate ? currentBody.length : -1).some((part) => part.x === nextHead.x && part.y === nextHead.y);
+      if (collision) {
+        snakeScoreRef.current = 0;
+        snakeBodyRef.current = SNAKE_START;
+        setSnakeBody(SNAKE_START);
+        setG((current) => ({ ...current, securitySnakeScore: 0 }));
+        setSceneToast("Rắn va vào tường hoặc chính mình. Điểm ván này được đặt lại; đồng hồ vẫn chạy.");
+        return;
+      }
+      const nextBody = [nextHead, ...currentBody].slice(0, currentBody.length + (ate ? 1 : 0));
+      snakeBodyRef.current = nextBody;
+      setSnakeBody(nextBody);
+      if (!ate) return;
+      const nextScore = snakeScoreRef.current + 1;
+      snakeScoreRef.current = nextScore;
+      setG((current) => ({
+        ...current,
+        securitySnakeScore: nextScore,
+        cctvPuzzleSolved: nextScore >= 7,
+        collected: nextScore >= 7 && !current.collected.includes("K05")
+          ? [...current.collected, "K05"]
+          : current.collected,
+      }));
+      let nextFood: SnakePoint;
+      do {
+        nextFood = {
+          x: Math.floor(Math.random() * SNAKE_GRID_SIZE),
+          y: Math.floor(Math.random() * SNAKE_GRID_SIZE),
+        };
+      } while (nextBody.some((part) => part.x === nextFood.x && part.y === nextFood.y));
+      snakeFoodRef.current = nextFood;
+      setSnakeFood(nextFood);
+      if (nextScore >= 7) {
+        setSceneToast("Đã truy xuất dữ liệu camera! Ba nghi phạm đã được nhận diện.");
+        playSoundEffect("success");
+      } else setSceneToast(`Đã lấy được dữ liệu · ${nextScore}/7.`);
+    }, 340) : null;
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, [g.screen, g.cctvPuzzleSolved, snakeStarted]);
   useEffect(() => {
     if (!now) return;
     setG((cur) => {
@@ -813,10 +905,17 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
         setSelectedKitchenItem("");
         setSelectedKitchenPair("");
         setLockInput("");
-        setCameraSequence([]);
-        securityRemainingRef.current = 60;
         setNow(0);
         setTimeoutPhase(0);
+        setCorridorPhase(0);
+        setSecurityNoteOpen(false);
+        snakeBodyRef.current = SNAKE_START;
+        setSnakeBody(SNAKE_START);
+        snakeFoodRef.current = SNAKE_FOOD_START;
+        setSnakeFood(SNAKE_FOOD_START);
+        snakeDirectionRef.current = { x: 1, y: 0 };
+        snakeScoreRef.current = 0;
+        setSnakeStarted(false);
         setG({ ...initialState, screen: "story" });
         window.scrollTo({ top: 0, behavior: "smooth" });
         setOpeningCase(false);
@@ -952,40 +1051,44 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
     }
   };
   const enterSecurityRoom = () => {
+    if (!g.securityNoteFound) {
+      setSceneToast("Hãy kiểm tra chậu cây và đọc tờ note trước.");
+      return;
+    }
     if (lockInput !== "0830") {
-      penalizeTime(45, "Mã sai. Hãy tìm thời điểm bạn cất bánh vào tủ lạnh");
+      penalizeTime(45, "Mã sai. Hãy đọc kỹ tờ note");
       return;
     }
     const firstEntry = !g.doorUnlocked;
-    mutate({ doorUnlocked: true, screen: "security" });
-    if (firstEntry) {
-      securityRemainingRef.current = 60;
-      setCameraSequence([]);
-    }
+    setG((current) => ({
+      ...current,
+      doorUnlocked: true,
+      screen: "security",
+      cctvPuzzleSolved: firstEntry ? false : current.cctvPuzzleSolved,
+      securitySnakeScore: firstEntry ? 0 : current.securitySnakeScore,
+      securityTimeRemaining: firstEntry ? 300 : current.securityTimeRemaining,
+    }));
+    snakeBodyRef.current = SNAKE_START;
+    setSnakeBody(SNAKE_START);
+    snakeFoodRef.current = SNAKE_FOOD_START;
+    setSnakeFood(SNAKE_FOOD_START);
+    snakeDirectionRef.current = { x: 1, y: 0 };
+    if (firstEntry) snakeScoreRef.current = 0;
+    setSnakeStarted(false);
     setSceneToast("");
   };
-  const chooseCameraClip = (time: string) => {
-    const next = [...cameraSequence, time];
-    const expected = cameraClips[cameraSequence.length]?.time;
-    if (time !== expected) {
-      setCameraSequence([]);
-      penalizeTime(30, "Thứ tự camera sai; thử lại từ đoạn sớm nhất");
-      playSoundEffect("tap");
-      return;
-    }
-    setCameraSequence(next);
-    setSceneToast(`Đúng thứ tự: ${time}. ${next.length}/3 đoạn đã sắp xếp.`);
-    if (next.length === cameraClips.length) {
-      setG((current) => ({
-        ...current,
-        cctvPuzzleSolved: true,
-        collected: current.collected.includes("K05")
-          ? current.collected
-          : [...current.collected, "K05"],
-      }));
-      setSceneToast("PLAYBACK UNLOCKED — nhật ký được khôi phục theo thứ tự.");
-      playSoundEffect("success");
-    }
+  const findSecurityNote = () => {
+    setG((current) => ({ ...current, securityNoteFound: true }));
+    setSelectedJournalEvidence("N01");
+    setSecurityNoteOpen(true);
+    setSceneToast("Đã nhận vật phẩm: giấy note cũ.");
+    playSoundEffect("success");
+  };
+  const steerSnake = (direction: SnakePoint) => {
+    const current = snakeDirectionRef.current;
+    if (direction.x === -current.x && direction.y === -current.y) return;
+    snakeDirectionRef.current = direction;
+    setSnakeStarted(true);
   };
   const finishDepartment = (id: string) => {
     const completed = g.completedDepartments.includes(id)
@@ -1065,7 +1168,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
       setNotice("Đã dùng hết 3 gợi ý trong lượt này.");
       return;
     }
-    mutate({ usedHints: g.usedHints + 1, score: Math.max(0, g.score - 2) });
+    mutate({ usedHints: g.usedHints + 1 });
     try {
       if (sessionId)
         await fetch(`${API}/api/sessions/${sessionId}`, {
@@ -1078,7 +1181,6 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
             state: {
               ...g,
               usedHints: g.usedHints + 1,
-              score: Math.max(0, g.score - 2),
             },
           }),
         });
@@ -1156,6 +1258,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   const canAdvanceCurrent =
     (g.screen === "story" && storyCharacters >= storyIntro.length) ||
     (g.screen === "kitchen" && g.kitchenClues.length >= 5) ||
+    (g.screen === "corridor" && g.doorUnlocked) ||
     (g.screen === "security" && g.cctvPuzzleSolved) ||
     (g.screen === "departments" && g.completedDepartments.length === 3) ||
     (g.screen === "case" && g.completedDepartments.length === 3) ||
@@ -1397,7 +1500,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
             }}
           >
             SỔ MANH MỐI ·{" "}
-            {g.collected.length + (g.kitchenClues.includes("MAP") ? 1 : 0)}
+            {g.collected.length + (g.kitchenClues.includes("MAP") ? 1 : 0) + (g.securityNoteFound ? 1 : 0)}
           </button>
           {nextScreen && (
             <button
@@ -1432,6 +1535,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
     <div
       className={`shell ${g.screen === "home" ? "legacy-theme" : "game-theme"} ${reducedMotion ? "motion-reduced" : ""}`}
       data-case-active={g.screen !== "home"}
+      data-case-screen={g.screen}
       data-interaction-pulse={interactionPulse}
       onClickCapture={(event) => {
         if ((event.target as HTMLElement).closest("button")) {
@@ -1628,82 +1732,41 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
         <main className="scene-layout">
           <div className="page-head">
             <div>
-              <div className="eyebrow">MISSION 02 / COMPANY MAP</div>
-              <h1 className="display">Mảnh bản đồ công ty</h1>
-              <p>
-                Ba mã phòng ban đã được lưu. Mở lối sang phòng bảo vệ bằng mã
-                ghi trên bản đồ.
-              </p>
-            </div>
-            <div className="stat">
-              <strong>08:30</strong>
-              <small>GIỜ CẤT BÁNH</small>
+              <div className="eyebrow">MISSION 02 / SURVEILLANCE ROOM</div>
+              <h1 className="display">Lối vào phòng giám sát</h1>
+              <p>Lần theo sơ đồ công ty, tìm cách vào phòng camera và truy xuất danh sách những người xuất hiện gần phòng bếp.</p>
             </div>
           </div>
-          <section className="map-room">
-            <div className="office-map">
-              <Image
-                unoptimized
-                className="office-map-pixel"
-                src={assetUrl("/assets/pixel/scenes/office-floor-plan.png")}
-                alt="Sơ đồ pixel các phòng trong văn phòng"
-                fill
-                sizes="(max-width: 800px) 100vw, 60vw"
-              />
-              <div className="map-room-label kitchen-map">
-                <span>PHÒNG BẾP</span>
-                <small>ĐÃ KHÁM NGHIỆM</small>
-              </div>
-              <div className="map-path">LỐI ĐI GIỮA HAI KHU</div>
-              <div
-                className={`map-room-label security-map ${g.doorUnlocked ? "unlocked" : ""}`}
-              >
-                <span>PHÒNG BẢO VỆ</span>
-                <small>{g.doorUnlocked ? "CỬA ĐÃ MỞ" : "ĐANG KHÓA"}</small>
-              </div>
-              <div className="map-departments">
-                <span>MARKETING · MKT-03</span>
-                <span>IT · DEV-07</span>
-                <span>KẾ TOÁN · FIN-02</span>
-              </div>
-            </div>
-            <div className="lock-panel item-code">
-              <div className="eyebrow">VẬT PHẨM VÀNG · NHẬP MÃ</div>
-              <h2>Cửa phòng bảo vệ bị kẹt</h2>
-              <p>
-                Ghi chú trên mảnh bản đồ: “Mật mã dự phòng — thời điểm bắt đầu
-                ngày làm việc của chiếc bánh.”
-              </p>
-              <div className="lock-clue">
-                GIỜ GHI TRÊN BẢN ĐỒ <strong>08:30</strong>
-              </div>
-              <label className="micro" htmlFor="door-code">
-                NHẬP MÃ 4 CHỮ SỐ
-              </label>
-              <input
-                id="door-code"
-                className="code-input"
-                inputMode="numeric"
-                maxLength={4}
-                value={lockInput}
-                onChange={(event) =>
-                  setLockInput(event.target.value.replace(/\D/g, ""))
-                }
-                placeholder="_ _ _ _"
-              />
-              <button
-                className="btn btn-primary wide-button"
-                onClick={enterSecurityRoom}
-              >
-                MỞ CỬA PHÒNG BẢO VỆ
+          {corridorPhase === 0 ? (
+            <section className="corridor-map-arrival">
+              <button type="button" className="corridor-map-button" aria-label="Bấm vào bản đồ để đi đến phòng giám sát" onClick={() => setCorridorPhase(1)}>
+                <Image unoptimized className="corridor-map-art" src={assetUrl("/assets/pixel/scenes/office-floor-plan.png")} alt="Bản đồ văn phòng, nhấn để đến phòng giám sát" width={620} height={620} />
+                <span className="btn btn-primary">THEO BẢN ĐỒ ĐẾN PHÒNG GIÁM SÁT</span>
               </button>
-              {sceneToast && (
-                <div className="feedback bad" role="status">
-                  {sceneToast}
-                </div>
-              )}
-            </div>
-          </section>
+              <aside className="corridor-arrival-note"><span className="eyebrow">BẢN ĐỒ ĐÃ THU THẬP</span><h2>Đường đến phòng giám sát</h2><p>Bấm vào sơ đồ để rời phòng bếp và đi tới khu vực camera.</p></aside>
+            </section>
+          ) : (
+            <section className={`security-hall ${corridorPhase >= 4 ? "guard-has-left" : ""}`}>
+              <div className="security-hall-door"><span>CAM-02</span><strong>PHÒNG GIÁM SÁT</strong><small>{g.doorUnlocked ? "ĐÃ MỞ KHÓA" : "KHÓA BẰNG MÃ SỐ"}</small></div>
+              {corridorPhase < 5 && <div className="hall-employee"><Image unoptimized src={assetUrl(portraitArtwork.tuan.still)} alt="Nhân viên trực camera" width={128} height={160} /><span>NHÂN VIÊN TRỰC</span></div>}
+              <button type="button" className="hall-plant" aria-label={g.securityNoteFound ? "Mở lại giấy note trong chậu cây" : "Kiểm tra chậu cây trước phòng giám sát"} disabled={corridorPhase < 4} onClick={() => g.securityNoteFound ? setSecurityNoteOpen(true) : findSecurityNote()}><span aria-hidden="true">🪴</span><small>{g.securityNoteFound ? "GIẤY NOTE ĐÃ NHẶT" : "CHẬU CÂY"}</small></button>
+              <div className="hall-dialogue" role="status" aria-live="polite">
+                <span className="eyebrow">{corridorPhase === 1 ? "ĐẾN NƠI" : corridorPhase < 4 ? "ĐỐI THOẠI · TUẤN" : "HÀNH LANG YÊN TĨNH"}</span>
+                <p>
+                  {corridorPhase === 1 && "Bạn lần theo đường đi trên bản đồ và đến trước phòng giám sát. Một nhân viên đang trực bên trong."}
+                  {corridorPhase === 2 && "Tuấn: “Bạn cần xem camera phòng bếp à? Tôi đang trực, nhưng phải ra ngoài lấy hồ sơ một lát.”"}
+                  {corridorPhase === 3 && "Tuấn: “Cửa bị kẹt, mã dự phòng được ghi đâu đó quanh đây. Tôi quay lại ngay.” Anh rời hành lang."}
+                  {corridorPhase >= 4 && !g.securityNoteFound && "Tuấn đã đi khỏi. Cửa phòng vẫn khóa; chậu cây cạnh cửa có vẻ vừa bị xê dịch."}
+                  {corridorPhase >= 4 && g.securityNoteFound && "Bạn đã có giấy note. Đọc kỹ nội dung để nhập mã mở cửa phòng giám sát."}
+                </p>
+                {corridorPhase < 4 ? <button type="button" className="btn btn-primary" onClick={() => setCorridorPhase((phase) => Math.min(4, phase + 1))}>{corridorPhase === 3 ? "ĐỢI TUẤN RỜI ĐI" : "TIẾP TỤC"}</button> : g.securityNoteFound ? (
+                  <div className="security-keypad"><label className="micro" htmlFor="door-code">NHẬP MÃ 4 CHỮ SỐ TỪ GIẤY NOTE</label><input id="door-code" className="code-input" inputMode="numeric" maxLength={4} value={lockInput} onChange={(event) => setLockInput(event.target.value.replace(/\D/g, ""))} placeholder="_ _ _ _" /><button type="button" className="btn btn-primary" onClick={enterSecurityRoom}>MỞ CỬA VÀ BƯỚC VÀO</button><button type="button" className="btn btn-quiet" onClick={() => setSecurityNoteOpen(true)}>ĐỌC LẠI GIẤY NOTE</button></div>
+                ) : null}
+                {sceneToast && <div className="feedback bad" role="status">{sceneToast}</div>}
+              </div>
+            </section>
+          )}
+          {securityNoteOpen && <div className="security-note-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSecurityNoteOpen(false); }}><article className="security-note-card" role="dialog" aria-modal="true" aria-label="Giấy note nhặt được trong chậu cây"><button type="button" className="room-clue-close" aria-label="Đóng giấy note" onClick={() => setSecurityNoteOpen(false)}>×</button><span className="eyebrow">VẬT PHẨM MỚI · N01</span><h2>Giấy note trong chậu cây</h2><p>“Tuấn nhờ tôi ghi lại trước khi quên: phòng giám sát thỉnh thoảng tự khóa khi hệ thống khởi động lại. Mã dự phòng không phải số phòng hay mã nhân viên. Hãy nhớ thời điểm chiếc bánh được cất vào tủ lạnh đầu ngày: tám giờ ba mươi. Bàn phím cửa không dùng dấu hai chấm, chỉ nhập liền bốn chữ số theo giờ và phút. Nếu ai hỏi, tờ giấy này vốn được kẹp trong lịch trực; tôi giấu tạm vào chậu cây để khỏi bay mất.”</p><div className="security-note-code">MÃ GỢI TRONG NOTE <strong>08:30</strong></div><button type="button" className="btn btn-primary" onClick={() => setSecurityNoteOpen(false)}>ĐÃ ĐỌC · QUAY LẠI CỬA</button></article></div>}
           {stepNav}
         </main>
       )}
@@ -1711,16 +1774,14 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
         <main className="scene-layout">
           <div className="page-head">
             <div>
-              <div className="eyebrow">MISSION 03 / CCTV RECOVERY</div>
-              <h1 className="display">Phòng bảo vệ</h1>
-              <p>
-                Tuấn đã cấp phiên xem lại có ghi nhật ký. Sắp xếp các đoạn
-                CAM-02 từ sớm đến muộn.
-              </p>
+              <div className="eyebrow">MISSION 03 / CAMERA CONSOLE</div>
+              <h1 className="display">Phòng camera</h1>
+              <p>Truy xuất danh sách ba người xuất hiện gần phòng bếp trước khi Tuấn quay lại.</p>
             </div>
+            {!g.cctvPuzzleSolved && <div className="security-countdown"><span>THỜI GIAN CÒN</span><strong>{String(Math.floor(g.securityTimeRemaining / 60)).padStart(2, "0")}:{String(g.securityTimeRemaining % 60).padStart(2, "0")}</strong></div>}
           </div>
           {!g.cctvPuzzleSolved ? (
-            <section className="security-console">
+            <section className="security-console snake-console">
               <Image
                 unoptimized
                 className="cctv-room-art"
@@ -1729,45 +1790,30 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                 fill
                 sizes="(max-width: 800px) 100vw, 75vw"
               />
-              <div className="console-top">
-                CCTV LOG RECOVERY <span>CAM-02 / HALLWAY</span>
-              </div>
-              <p>
-                Click các bản ghi theo thứ tự thời gian từ sớm nhất đến muộn
-                nhất.
-              </p>
-              <div className="clip-list">
-                {[...cameraClips].reverse().map((clip) => (
-                  <button
-                    key={clip.time}
-                    disabled={cameraSequence.includes(clip.time)}
-                    className={`clip-card ${cameraSequence.includes(clip.time) ? "selected" : ""}`}
-                    onClick={() => chooseCameraClip(clip.time)}
-                  >
-                    <Image
-                      unoptimized
-                      className="clip-still"
-                      src={assetUrl(cctvArtwork[clip.time])}
-                      alt={`Camera ghi hình lúc ${clip.time}`}
-                      width={82}
-                      height={58}
-                    />
-                    <span className="clip-time">{clip.time}</span>
-                    <span>{clip.description}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="progress-track">
-                <span style={{ width: `${cameraSequence.length * 33.333}%` }} />
-              </div>
-              <div className="micro">
-                {cameraSequence.length}/3 BẢN GHI ĐÃ SẮP XẾP
-              </div>
-              {sceneToast && (
-                <div className="feedback good" role="status">
-                  {sceneToast}
+              <div className="console-top">TRUY XUẤT CAM-02 <span>THỬ THÁCH RẮN SĂN MỒI</span></div>
+              <p>Điều khiển rắn ăn dữ liệu camera. Đạt 7 điểm để nhận diện ba nghi phạm. Dùng phím mũi tên/WASD hoặc nút điều khiển.</p>
+              <div className="snake-game-layout">
+                <div className="snake-board" role="img" aria-label={`Rắn săn mồi, ${g.securitySnakeScore} trên 7 điểm`}>
+                  {Array.from({ length: SNAKE_GRID_SIZE * SNAKE_GRID_SIZE }, (_, index) => {
+                    const point = { x: index % SNAKE_GRID_SIZE, y: Math.floor(index / SNAKE_GRID_SIZE) };
+                    const snakeIndex = snakeBody.findIndex((part) => part.x === point.x && part.y === point.y);
+                    const isFood = snakeFood.x === point.x && snakeFood.y === point.y;
+                    return <span key={index} className={`${snakeIndex === 0 ? "snake-head" : snakeIndex > 0 ? "snake-body" : ""} ${isFood ? "snake-food" : ""}`} />;
+                  })}
                 </div>
-              )}
+                <div className="snake-game-controls">
+                  <div className="snake-score"><span>DỮ LIỆU ĐÃ GIẢI MÃ</span><strong>{g.securitySnakeScore}/7</strong></div>
+                  {!snakeStarted && <div className="snake-start-prompt" role="status">Nhấn phím mũi tên/WASD hoặc chọn một hướng để bắt đầu.</div>}
+                  <div className="snake-dpad" aria-label="Điều khiển rắn">
+                    <button type="button" aria-label="Đi lên" onClick={() => steerSnake({ x: 0, y: -1 })}>↑</button>
+                    <button type="button" aria-label="Đi trái" onClick={() => steerSnake({ x: -1, y: 0 })}>←</button>
+                    <button type="button" aria-label="Đi xuống" onClick={() => steerSnake({ x: 0, y: 1 })}>↓</button>
+                    <button type="button" aria-label="Đi phải" onClick={() => steerSnake({ x: 1, y: 0 })}>→</button>
+                  </div>
+                  <p>Chạm tường hoặc thân rắn sẽ đặt điểm ván hiện tại về 0; đồng hồ 5 phút vẫn tiếp tục.</p>
+                  {sceneToast && <div className="feedback good" role="status">{sceneToast}</div>}
+                </div>
+              </div>
             </section>
           ) : (
             <section className="security-console playback-ready">
@@ -1779,40 +1825,17 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                 fill
                 sizes="(max-width: 800px) 100vw, 75vw"
               />
-              <div className="playback-stamp">PLAYBACK ĐÃ KHÔI PHỤC</div>
-              <h2>Camera hành lang · các đoạn đã khôi phục</h2>
-              <div className="footage-grid">
-                {[
-                  ...cameraClips,
-                  {
-                    time: "11:42",
-                    description: "Người áo xanh đậm quay lại khu vực bếp.",
-                  },
-                ].map((clip) => (
-                  <article key={clip.time}>
-                    <Image
-                      unoptimized
-                      className="footage-still"
-                      src={assetUrl(cctvArtwork[clip.time])}
-                      alt={`Ảnh camera ${clip.time}`}
-                      width={220}
-                      height={118}
-                    />
-                    <span className="clip-time">{clip.time}</span>
-                    <p>{clip.description}</p>
+              <div className="playback-stamp">TRUY XUẤT THÀNH CÔNG · 7/7</div>
+              <h2>Ba nghi phạm đã được nhận diện</h2>
+              <div className="suspect-reveal-list">
+                {suspects.filter((suspect) => ["thu-ha", "minh-anh", "quoc-bao"].includes(suspect.id)).map((suspect) => (
+                  <article className="suspect-reveal-card" key={suspect.id}>
+                    <Image unoptimized src={assetUrl(portraitArtwork[suspect.id].still)} alt={`Chân dung ${suspect.name}`} width={112} height={112} />
+                    <div><span className="eyebrow">{suspect.role}</span><strong>{suspect.name}</strong><p>{suspect.desc}</p></div>
                   </article>
                 ))}
               </div>
-              <div className="notice">
-                Camera chỉ ghi hành lang, không ghi bên trong bếp. Đoạn 11:42
-                xác nhận Quốc Bảo quay lại lần thứ hai.
-              </div>
-              <button
-                className="btn btn-primary"
-                onClick={() => go("departments")}
-              >
-                MỞ BẢN ĐỒ PHÒNG BAN
-              </button>
+              <div className="notice">Dữ liệu camera xác nhận ba người đã đi qua khu bếp. Hãy đối chiếu với lời khai và vật chứng trước khi kết luận.</div>
             </section>
           )}
           {stepNav}
@@ -2167,7 +2190,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                   <button
                     className="person person-button"
                     key={s.id}
-                    onClick={() => setCaseSuspect(s.id)}
+                    onClick={() => setCaseSuspect((current) => current === s.id ? "" : s.id)}
                     aria-expanded={caseSuspect === s.id}
                   >
                     <div className="avatar">
@@ -2183,11 +2206,6 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                   </button>
                 ))}
               </div>
-              {caseSuspect && (
-                <div className="notice">
-                  {suspects.find((suspect) => suspect.id === caseSuspect)?.desc}
-                </div>
-              )}
               <p className="case-copy" style={{ fontSize: 11, marginTop: 16 }}>
                 Mỗi người đều có thể xuất hiện trong manh mối. Hãy phân biệt
                 người bị ảnh hưởng với người đứng sau cuộc tấn công.
@@ -2249,6 +2267,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                       setSelected(e.id);
                       setChoice(null);
                       setFeedback(null);
+                      setEvidencePanelOpen(true);
                     }}
                   >
                     <Image
@@ -2274,77 +2293,17 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                 {progress}% ĐÃ THU THẬP
               </div>
             </aside>
-            <section className="panel detail">
-              <div className="eyebrow">
-                {current.code} / {current.category}
-              </div>
-              <h2
-                className="display"
-                style={{ fontSize: 23, margin: "8px 0 4px" }}
+            <section className="evidence-picker panel">
+              <div className="eyebrow">CHỌN VẬT CHỨNG</div>
+              <h2>Mở một thẻ để xem chi tiết</h2>
+              <p>Nội dung hiện trong một bảng riêng; đóng bảng để quay lại danh sách.</p>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setEvidencePanelOpen(true)}
               >
-                {current.title}
-              </h2>
-              <p className="case-copy" style={{ fontSize: 11, marginTop: 0 }}>
-                {current.summary}
-              </p>
-              <Image
-                unoptimized
-                className="evidence-detail-art"
-                src={assetUrl(evidenceArtwork[current.id])}
-                alt={`Minh họa vật chứng ${current.id}`}
-                width={360}
-                height={210}
-              />
-              <div className="detail-content">{current.content}</div>
-              <div className="micro" style={{ marginBottom: 9 }}>
-                ANALYSIS PROMPT
-              </div>
-              <p className="prompt">{current.question}</p>
-              {current.options.map((o, i) => (
-                <button
-                  key={i}
-                  disabled={feedback !== null}
-                  className={`option ${choice === i ? "chosen" : ""}`}
-                  onClick={() => setChoice(i)}
-                >
-                  <span className="option-key">
-                    {String.fromCharCode(65 + i)}
-                  </span>
-                  {o}
-                </button>
-              ))}
-              {feedback && (
-                <div
-                  className={`feedback ${feedback === `right` ? "good" : "bad"}`}
-                >
-                  <strong>
-                    {feedback === "right" ? "PHÂN TÍCH ĐÚNG" : "CHƯA CHÍNH XÁC"}
-                  </strong>
-                  <br />
-                  {current.explanation}
-                </div>
-              )}
-              <div className="row-actions">
-                <button
-                  className="btn btn-primary"
-                  disabled={choice === null || feedback !== null}
-                  onClick={submitAnswer}
-                >
-                  {feedback ? "ĐÃ GHI NHẬN" : "GỬI PHÂN TÍCH"}{" "}
-                  <ArrowRight
-                    size={13}
-                    style={{ verticalAlign: "middle", marginLeft: 6 }}
-                  />
-                </button>
-                <button className="btn btn-quiet" onClick={useHint}>
-                  <Eye
-                    size={13}
-                    style={{ verticalAlign: "middle", marginRight: 6 }}
-                  />
-                  GỢI Ý CHO {current.id} · {g.usedHints}/3
-                </button>
-              </div>
-              {notice && <div className="hint-result" role="status"><strong>GỢI Ý · {current.title}</strong><span>{notice}</span></div>}
+                MỞ {current.id} · {current.title}
+              </button>
             </section>
             <aside className="panel side-panel analysis">
               <div className="micro">INVESTIGATION STATUS</div>
@@ -2821,6 +2780,105 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
         </main>
         )
       )}
+      {g.screen === "case" && caseSuspect && (
+        <div className="info-panel-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setCaseSuspect("");
+        }}>
+          <section className="info-panel-dialog" role="dialog" aria-modal="true" aria-label="Thông tin người liên quan">
+            <button type="button" className="room-clue-close" aria-label="Đóng thông tin" onClick={() => setCaseSuspect("")}>×</button>
+            {(() => {
+              const suspect = suspects.find((item) => item.id === caseSuspect);
+              if (!suspect) return null;
+              return <>
+                <Image unoptimized src={assetUrl(portraitArtwork[suspect.id].still)} alt={`Chân dung ${suspect.name}`} width={124} height={116} />
+                <span className="eyebrow">{suspect.role}</span>
+                <h2>{suspect.name}</h2>
+                <p>{suspect.desc}</p>
+              </>;
+            })()}
+          </section>
+        </div>
+      )}
+      {g.screen === "investigation" && evidencePanelOpen && (
+        <div
+          className="evidence-panel-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget)
+              setEvidencePanelOpen(false);
+          }}
+        >
+          <section
+            className="evidence-panel-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Chi tiết vật chứng ${current.title}`}
+          >
+            <header className="evidence-panel-heading">
+              <div>
+                <span className="eyebrow">{current.code} / {current.category}</span>
+                <h2>{current.title}</h2>
+                <p>{current.summary}</p>
+              </div>
+              <button
+                type="button"
+                className="room-clue-close"
+                aria-label="Đóng vật chứng"
+                onClick={() => setEvidencePanelOpen(false)}
+              >
+                ×
+              </button>
+            </header>
+            <div className="evidence-panel-content">
+              <Image
+                unoptimized
+                className="evidence-panel-art"
+                src={assetUrl(evidenceArtwork[current.id])}
+                alt={`Minh họa vật chứng ${current.id}`}
+                width={360}
+                height={140}
+              />
+              <div className="detail-content">{current.content}</div>
+              <div className="evidence-panel-question">
+                <span className="micro">PHÂN TÍCH VẬT CHỨNG</span>
+                <p className="prompt">{current.question}</p>
+                <div className="evidence-panel-options">
+                  {current.options.map((option, index) => (
+                    <button
+                      key={option}
+                      type="button"
+                      disabled={feedback !== null}
+                      className={`option ${choice === index ? "chosen" : ""}`}
+                      onClick={() => setChoice(index)}
+                    >
+                      <span className="option-key">{String.fromCharCode(65 + index)}</span>
+                      {option}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            {feedback && (
+              <div className={`feedback ${feedback === "right" ? "good" : "bad"}`} role="status">
+                <strong>{feedback === "right" ? "PHÂN TÍCH ĐÚNG" : "CHƯA CHÍNH XÁC"}</strong>
+                <span>{current.explanation}</span>
+              </div>
+            )}
+            <div className="evidence-panel-actions">
+              <button className="btn btn-primary" disabled={choice === null || feedback !== null} onClick={submitAnswer}>
+                {feedback ? "ĐÃ GHI NHẬN" : "GỬI PHÂN TÍCH"}
+              </button>
+              <button className="btn btn-quiet" onClick={useHint}>
+                <Eye size={15} /> GỢI Ý CHO {current.id} · {g.usedHints}/3
+              </button>
+              <button className="btn btn-quiet" onClick={() => setEvidencePanelOpen(false)}>
+                ĐÓNG
+              </button>
+            </div>
+            {notice && <div className="hint-result" role="status"><strong>GỢI Ý · {current.title}</strong><span>{notice}</span></div>}
+          </section>
+        </div>
+      )}
       {g.screen === "kitchen" &&
         selectedKitchenItem &&
         (() => {
@@ -2959,9 +3017,9 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
             {clueJournalTab === "collection" ? (
               <div className="journal-evidence-spread">
                 <section className="journal-page journal-evidence-left">
-                  <div className="journal-pages-heading"><span>VẬT PHẨM ĐÃ NHẬN</span><span>{craftMaterials.length} THẺ</span></div>
+                  <div className="journal-pages-heading"><span>VẬT PHẨM ĐÃ NHẬN</span><span>{craftMaterials.length + (g.securityNoteFound ? 1 : 0)} THẺ</span></div>
                   <div className="journal-inventory-scroll">
-                {g.collected.length === 0 && !g.kitchenClues.includes("MAP") ? (
+                {g.collected.length === 0 && !g.kitchenClues.includes("MAP") && !g.securityNoteFound ? (
                   <p className="journal-empty">
                     Thẻ manh mối sẽ xuất hiện ở đây sau khi bạn ghi nhận dấu
                     vết.
@@ -2987,6 +3045,12 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                         <button type="button" role="tab" aria-selected={selectedJournalEvidence === "MAP"} className={`journal-evidence-card ${selectedJournalEvidence === "MAP" ? "active" : ""}`} onClick={() => setSelectedJournalEvidence("MAP")}>
                           <span className="journal-item-art"><Image unoptimized src={assetUrl(kitchenObjectArtwork.MAP)} alt="" width={72} height={56} /></span>
                           <span className="journal-item-copy"><small>MAP</small><strong>Mảnh sơ đồ văn phòng</strong></span>
+                        </button>
+                      )}
+                      {g.securityNoteFound && (
+                        <button type="button" role="tab" aria-selected={selectedJournalEvidence === "N01"} className={`journal-evidence-card ${selectedJournalEvidence === "N01" ? "active" : ""}`} onClick={() => setSelectedJournalEvidence("N01")}>
+                          <span className="journal-note-art" aria-hidden="true">📝</span>
+                          <span className="journal-item-copy"><small>N01</small><strong>Giấy note phòng giám sát</strong></span>
                         </button>
                       )}
                       {derivedEvidence
@@ -3036,8 +3100,10 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                     {(() => {
                       const item = evidence.find((entry) => entry.id === selectedJournalEvidence && g.collected.includes(entry.id));
                       const map = selectedJournalEvidence === "MAP" && g.kitchenClues.includes("MAP");
+                      const note = selectedJournalEvidence === "N01" && g.securityNoteFound;
                       const crafted = derivedEvidence.find((entry) => entry.id === selectedJournalEvidence && g.craftedItems.includes(entry.id));
                       if (crafted) return <article className="journal-evidence-detail"><div className="journal-evidence-heading"><span className="micro">THẺ SỐ {crafted.number} · GHÉP VẬT PHẨM</span><span className="journal-status">ĐÃ TẠO</span></div><h3>{crafted.title}</h3><p className="journal-detail-summary">{crafted.summary}</p><div className="journal-full-content">{crafted.content}</div><p className="journal-explanation">CÔNG THỨC: {crafted.ingredients.map((id) => `#${craftItemNumbers[id]}`).join(" + ")}.</p><Image className="journal-detail-art" unoptimized src={assetUrl(crafted.image)} alt={`Minh họa ${crafted.title}`} width={360} height={180} /></article>;
+                      if (note) return <article className="journal-evidence-detail"><span className="micro">N01 · VẬT PHẨM ĐÃ NHẶT</span><h3>Giấy note phòng giám sát</h3><p className="journal-detail-summary">Nhặt được trong chậu cây cạnh cửa phòng camera.</p><div className="journal-full-content">“Tuấn nhờ tôi ghi lại trước khi quên: phòng giám sát thỉnh thoảng tự khóa khi hệ thống khởi động lại. Mã dự phòng không phải số phòng hay mã nhân viên. Hãy nhớ thời điểm chiếc bánh được cất vào tủ lạnh đầu ngày: tám giờ ba mươi. Bàn phím cửa không dùng dấu hai chấm, chỉ nhập liền bốn chữ số theo giờ và phút. Nếu ai hỏi, tờ giấy này vốn được kẹp trong lịch trực; tôi giấu tạm vào chậu cây để khỏi bay mất.”</div><div className="security-note-code">MÃ GỢI TRONG NOTE <strong>08:30</strong></div></article>;
                       if (map) return <article className="journal-evidence-detail"><span className="micro">MAP · THÔNG TIN · ĐÃ THU THẬP</span><h3>Mảnh sơ đồ văn phòng</h3><p>{kitchenObjects.find((entry) => entry.id === "MAP")?.clue}</p><Image className="journal-detail-art" unoptimized src={assetUrl(kitchenObjectArtwork.MAP)} alt="Mảnh sơ đồ văn phòng" width={360} height={180} /></article>;
                       if (!item) return <p className="journal-empty">Chọn vật chứng để đọc nội dung.</p>;
                       return <article className="journal-evidence-detail"><div className="journal-evidence-heading"><span className="micro">{item.id} · {item.category}</span><span className="journal-status">{g.analyzed.includes(item.id) ? "ĐÃ SUY LUẬN" : "ĐÃ THU THẬP"}</span></div><h3>{item.title}</h3><p className="journal-detail-summary">{item.summary}</p><div className="journal-full-content">{item.content}</div>{g.analyzed.includes(item.id) && <p className="journal-explanation">KẾT LUẬN: {item.explanation}</p>}<Image className="journal-detail-art" unoptimized src={assetUrl(evidenceArtwork[item.id])} alt={`Minh họa ${item.title}`} width={360} height={180} /></article>;
