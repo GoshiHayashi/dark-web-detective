@@ -32,6 +32,7 @@ export type GameState = {
   timeRemaining: number;
   investigationStarted: boolean;
   collected: string[];
+  craftedItems: string[];
   analyzed: string[];
   connections: string[];
   usedHints: number;
@@ -89,6 +90,7 @@ export const initialState: GameState = {
   timeRemaining: 1800,
   investigationStarted: false,
   collected: [],
+  craftedItems: [],
   analyzed: [],
   connections: [],
   usedHints: 0,

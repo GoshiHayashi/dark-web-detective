@@ -134,9 +134,9 @@ const kitchenObjects = [
   },
   {
     id: "K03",
-    name: "KHĂN GIẤY",
+    name: "MẨU GIẤY MÃ PHÒNG BAN",
     marker: "K03",
-    clue: "Khăn giấy dính kem, có vẻ ai đó đã lau dọn vội.",
+    clue: "Ba ký hiệu DEV-07, MKT-03 và FIN-02 trên mẩu giấy cạnh tủ lạnh. Các mã cho biết những phòng ban cần xác minh.",
     position: "bin",
     kind: "red",
   },
@@ -163,6 +163,39 @@ const kitchenObjectArtwork: Record<string, string> = {
   K03: evidenceArtwork.K03,
   K04: evidenceArtwork.K04,
   MAP: "/assets/pixel/scenes/office-floor-plan.png",
+};
+const derivedEvidence = [
+  {
+    id: "R01",
+    number: "08",
+    title: "Nhãn chủ sở hữu được giải mã",
+    summary: "Mã FIN-02 trên hộp bánh được đối chiếu với danh sách phòng ban.",
+    content: "K01 · Hộp bánh trống có nhãn FIN-02 bị che.\nK03 · Bảng mã xác nhận FIN-02 thuộc phòng Tài chính – Kế toán.\n\nKết luận: chiếc bánh thuộc về một nhân viên phòng Tài chính; chưa đủ để kết luận ai đã lấy bánh.",
+    ingredients: ["K01", "K03"],
+    image: evidenceArtwork.K01,
+  },
+  {
+    id: "R02",
+    number: "09",
+    title: "Mốc thời gian Quốc Bảo quay lại",
+    summary: "Mã FIN-02 và nhật ký camera đặt Quốc Bảo tại bếp hai lần.",
+    content: "R01 · FIN-02 dẫn đến phòng Tài chính – Kế toán.\nK05 · Nhật ký camera ghi đối tượng C vào bếp lúc 11:20 và quay lại lúc 11:42.\n\nKết luận: Quốc Bảo có cơ hội quay lại hiện trường; cần đối chiếu với lời khai và dấu vết vật lý.",
+    ingredients: ["R01", "K05"],
+    image: evidenceArtwork.K05,
+  },
+  {
+    id: "R03",
+    number: "10",
+    title: "Đối chiếu dấu kem và vụn bánh",
+    summary: "Dấu vết trên nĩa khớp với hộp nhựa được nhắc trong biên bản.",
+    content: "K02 · Nĩa tại bếp có kem vani và vụn chocolate.\nK06 · Hộp nhựa của Quốc Bảo có dấu kem khô và vụn bánh tương tự.\n\nKết luận: dấu vết củng cố lời khai và các dữ kiện camera; không nên dùng riêng lẻ để kết tội.",
+    ingredients: ["K02", "K06"],
+    image: evidenceArtwork.K02,
+  },
+];
+const craftItemNumbers: Record<string, string> = {
+  K01: "01", K02: "02", K03: "03", K04: "04", MAP: "05", K05: "06", K06: "07",
+  R01: "08", R02: "09", R03: "10",
 };
 const cameraClips = [
   { time: "10:45", description: "Người áo hồng đi từ hành lang về phía bếp." },
@@ -238,6 +271,9 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   const [itemHelpOpen, setItemHelpOpen] = useState(false);
   const [clueJournalOpen, setClueJournalOpen] = useState(false);
   const [selectedJournalEvidence, setSelectedJournalEvidence] = useState("K01");
+  const [craftFirst, setCraftFirst] = useState("");
+  const [craftSecond, setCraftSecond] = useState("");
+  const [craftNotice, setCraftNotice] = useState("");
   const [journalPageTurn, setJournalPageTurn] = useState(false);
   const [journalTurnDirection, setJournalTurnDirection] = useState<"left" | "right">("left");
   const [journalLeaving, setJournalLeaving] = useState(false);
@@ -261,6 +297,17 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   const evidence = remoteCase?.content?.evidence ?? fallbackEvidence;
   const links = remoteCase?.content?.links ?? fallbackLinks;
   const suspects = remoteCase?.content?.suspects ?? fallbackSuspects;
+  const craftMaterials = [
+    ...evidence
+      .filter((item) => g.collected.includes(item.id))
+      .map((item) => ({ id: item.id, number: craftItemNumbers[item.id] ?? item.id, title: item.title, image: evidenceArtwork[item.id] })),
+    ...(g.kitchenClues.includes("MAP")
+      ? [{ id: "MAP", number: craftItemNumbers.MAP, title: "Mảnh sơ đồ văn phòng", image: kitchenObjectArtwork.MAP }]
+      : []),
+    ...derivedEvidence
+      .filter((item) => g.craftedItems.includes(item.id))
+      .map(({ id, number, title, image }) => ({ id, number, title, image })),
+  ];
   const activeCase = remoteCase
     ? {
         ...fallbackCase,
@@ -745,6 +792,40 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
           : current.collected,
     }));
     setSceneToast("Đã lưu vào túi chứng cứ.");
+    playSoundEffect("success");
+  };
+  const combineSelectedItems = () => {
+    if (!craftFirst || !craftSecond || craftFirst === craftSecond) return;
+    const recipe = derivedEvidence.find(
+      (item) =>
+        item.ingredients.includes(craftFirst) &&
+        item.ingredients.includes(craftSecond),
+    );
+    if (!recipe) {
+      penalizeTime(30, "Tổ hợp vật chứng không hợp lệ");
+      setCraftNotice("Tổ hợp sai · đã trừ 30 giây. Hãy thử ghép một cặp khác.");
+      setCraftFirst("");
+      setCraftSecond("");
+      return;
+    }
+    if (g.craftedItems.includes(recipe.id)) {
+      setSceneToast(`Thẻ số ${recipe.number} đã được tạo trước đó.`);
+      setCraftNotice(`Thẻ số ${recipe.number} đã được tạo rồi; không trừ thời gian.`);
+      setCraftFirst("");
+      setCraftSecond("");
+      return;
+    }
+    setG((current) => ({
+      ...current,
+      craftedItems: current.craftedItems.includes(recipe.id)
+        ? current.craftedItems
+        : [...current.craftedItems, recipe.id],
+    }));
+    setSelectedJournalEvidence(recipe.id);
+    setCraftNotice(`Ghép thành công · đã tạo thẻ số ${recipe.number}: ${recipe.title}.`);
+    setSceneToast(`Hai vật phẩm kết hợp thành thẻ số ${recipe.number}.`);
+    setCraftFirst("");
+    setCraftSecond("");
     playSoundEffect("success");
   };
   const confirmClueInference = async () => {
@@ -2817,7 +2898,8 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
             {clueJournalTab === "collection" ? (
               <div className="journal-evidence-spread">
                 <section className="journal-page journal-evidence-left">
-                  <div className="journal-pages-heading"><span>VẬT CHỨNG</span><span>{g.collected.length + (g.kitchenClues.includes("MAP") ? 1 : 0)} ĐÃ NHẬN</span></div>
+                  <div className="journal-pages-heading"><span>VẬT PHẨM ĐÃ NHẬN</span><span>{craftMaterials.length} THẺ</span></div>
+                  <div className="journal-inventory-scroll">
                 {g.collected.length === 0 && !g.kitchenClues.includes("MAP") ? (
                   <p className="journal-empty">
                     Thẻ manh mối sẽ xuất hiện ở đây sau khi bạn ghi nhận dấu
@@ -2846,14 +2928,55 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
                           <span className="journal-item-copy"><small>MAP</small><strong>Mảnh sơ đồ văn phòng</strong></span>
                         </button>
                       )}
+                      {derivedEvidence
+                        .filter((item) => g.craftedItems.includes(item.id))
+                        .map((item) => (
+                          <button type="button" role="tab" aria-selected={selectedJournalEvidence === item.id} className={`journal-evidence-card ${selectedJournalEvidence === item.id ? "active" : ""} journal-derived-card`} key={item.id} onClick={() => setSelectedJournalEvidence(item.id)}>
+                            <span className="journal-item-art"><Image unoptimized src={assetUrl(item.image)} alt="" width={72} height={56} /></span>
+                            <span className="journal-item-copy"><small>THẺ {item.number}</small><strong>{item.title}</strong></span>
+                          </button>
+                        ))}
                   </div>
                 )}
+                  <div className="journal-crafting-table">
+                    <div className="journal-crafting-heading"><strong>BÀN GHÉP VẬT PHẨM</strong><span>Chọn 2 thẻ</span></div>
+                    <p>Ghép đúng sẽ tạo thẻ suy luận mới. Tổ hợp sai trừ 30 giây.</p>
+                    {craftMaterials.length < 2 ? (
+                      <div className="notice">Thu thập ít nhất 2 vật phẩm để bắt đầu ghép.</div>
+                    ) : (
+                      <>
+                        <div className="craft-material-grid" aria-label="Chọn vật phẩm để ghép">
+                          {craftMaterials.map((item) => (
+                            <button type="button" key={item.id} className={`craft-material ${craftFirst === item.id || craftSecond === item.id ? "is-selected" : ""}`} aria-pressed={craftFirst === item.id || craftSecond === item.id} onClick={() => {
+                              if (craftFirst === item.id) { setCraftFirst(craftSecond); setCraftSecond(""); return; }
+                              if (craftSecond === item.id) { setCraftSecond(""); return; }
+                              if (!craftFirst) setCraftFirst(item.id);
+                              else if (!craftSecond) setCraftSecond(item.id);
+                              else { setCraftFirst(item.id); setCraftSecond(""); }
+                            }}>
+                              <span>#{item.number}</span><strong>{item.title}</strong>
+                            </button>
+                          ))}
+                        </div>
+                        <div className="craft-selection" aria-live="polite">
+                          {craftFirst ? `#${craftItemNumbers[craftFirst]} ${craftMaterials.find((item) => item.id === craftFirst)?.title}` : "Chọn thẻ thứ nhất"}
+                          <span> + </span>
+                          {craftSecond ? `#${craftItemNumbers[craftSecond]} ${craftMaterials.find((item) => item.id === craftSecond)?.title}` : "Chọn thẻ thứ hai"}
+                        </div>
+                        <button type="button" className="btn btn-primary craft-submit" disabled={!craftFirst || !craftSecond} onClick={combineSelectedItems}>KẾT HỢP VẬT PHẨM</button>
+                      </>
+                    )}
+                    {craftNotice && <div className={`feedback ${craftNotice.startsWith("Ghép thành công") ? "good" : "bad"}`} role="status">{craftNotice}</div>}
+                  </div>
+                  </div>
                 </section>
                 <section className="journal-page journal-evidence-right">
                   <div className="journal-pages-heading"><span>CHI TIẾT HỒ SƠ</span><span>{selectedJournalEvidence}</span></div>
                     {(() => {
                       const item = evidence.find((entry) => entry.id === selectedJournalEvidence && g.collected.includes(entry.id));
                       const map = selectedJournalEvidence === "MAP" && g.kitchenClues.includes("MAP");
+                      const crafted = derivedEvidence.find((entry) => entry.id === selectedJournalEvidence && g.craftedItems.includes(entry.id));
+                      if (crafted) return <article className="journal-evidence-detail"><div className="journal-evidence-heading"><span className="micro">THẺ SỐ {crafted.number} · GHÉP VẬT PHẨM</span><span className="journal-status">ĐÃ TẠO</span></div><h3>{crafted.title}</h3><p className="journal-detail-summary">{crafted.summary}</p><div className="journal-full-content">{crafted.content}</div><p className="journal-explanation">CÔNG THỨC: {crafted.ingredients.map((id) => `#${craftItemNumbers[id]}`).join(" + ")}.</p><Image className="journal-detail-art" unoptimized src={assetUrl(crafted.image)} alt={`Minh họa ${crafted.title}`} width={360} height={180} /></article>;
                       if (map) return <article className="journal-evidence-detail"><span className="micro">MAP · THÔNG TIN · ĐÃ THU THẬP</span><h3>Mảnh sơ đồ văn phòng</h3><p>{kitchenObjects.find((entry) => entry.id === "MAP")?.clue}</p><Image className="journal-detail-art" unoptimized src={assetUrl(kitchenObjectArtwork.MAP)} alt="Mảnh sơ đồ văn phòng" width={360} height={180} /></article>;
                       if (!item) return <p className="journal-empty">Chọn vật chứng để đọc nội dung.</p>;
                       return <article className="journal-evidence-detail"><div className="journal-evidence-heading"><span className="micro">{item.id} · {item.category}</span><span className="journal-status">{g.analyzed.includes(item.id) ? "ĐÃ SUY LUẬN" : "ĐÃ THU THẬP"}</span></div><h3>{item.title}</h3><p className="journal-detail-summary">{item.summary}</p><div className="journal-full-content">{item.content}</div>{g.analyzed.includes(item.id) && <p className="journal-explanation">KẾT LUẬN: {item.explanation}</p>}<Image className="journal-detail-art" unoptimized src={assetUrl(evidenceArtwork[item.id])} alt={`Minh họa ${item.title}`} width={360} height={180} /></article>;

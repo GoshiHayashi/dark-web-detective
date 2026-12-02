@@ -5171,6 +5171,93 @@ body[data-game-theme="cute"] {
   color: #6f6283;
 }
 
+.journal-page.journal-evidence-left {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.journal-inventory-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 5px;
+}
+.journal-inventory-scroll .journal-evidence-list {
+  overflow: visible;
+}
+.journal-derived-card .journal-item-copy small {
+  color: #8b4e91;
+}
+.journal-crafting-table {
+  display: grid;
+  gap: 9px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px dashed #ba9b6d;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #fff6e5, #f9eddb);
+}
+.journal-crafting-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #60492f;
+  font: 800 11px "DM Mono", monospace;
+}
+.journal-crafting-heading span,
+.journal-crafting-table > p {
+  margin: 0;
+  color: #806e5b;
+  font-size: 11px;
+}
+.craft-material-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.craft-material {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 8px;
+  border: 1px solid #ddc7a5;
+  border-radius: 8px;
+  background: #fffaf1;
+  color: #4b392c;
+  text-align: left;
+  cursor: pointer;
+}
+.craft-material > span {
+  color: #916a38;
+  font: 800 10px "DM Mono", monospace;
+}
+.craft-material strong {
+  font-size: 11px;
+  line-height: 1.3;
+}
+.craft-material:hover,
+.craft-material.is-selected {
+  border-color: #b875a2;
+  background: #fce9f5;
+  box-shadow: 0 0 0 2px #d995c733;
+}
+.craft-selection {
+  min-height: 36px;
+  padding: 9px;
+  border-radius: 7px;
+  background: #fffdf8;
+  color: #66513b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.craft-selection > span {
+  margin: 0 5px;
+  color: #aa6396;
+  font-weight: 800;
+}
+.craft-submit {
+  width: 100%;
+}
+
 /* Slow ambient movement keeps investigation scenes alive between clicks. */
 .game-theme .kitchen-stage {
   isolation: isolate;
