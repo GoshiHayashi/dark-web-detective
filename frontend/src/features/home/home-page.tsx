@@ -34,13 +34,17 @@ export default function HomePage({
   onStartTraining: () => void;
 }) {
   const [promoIndex, setPromoIndex] = useState(0);
+  const [promoHovered, setPromoHovered] = useState(false);
+  const [promoFocused, setPromoFocused] = useState(false);
+  const promoPaused = promoHovered || promoFocused;
   useEffect(() => {
+    if (promoPaused) return;
     const timer = window.setInterval(
       () => setPromoIndex((index) => (index + 1) % promos.length),
       6500,
     );
     return () => window.clearInterval(timer);
-  }, []);
+  }, [promoPaused]);
 
   const activePromo = promos[promoIndex];
   const startPromo = () =>
@@ -80,6 +84,13 @@ export default function HomePage({
         className={`featured-carousel promo-${activePromo.kind}`}
         aria-label="Kịch bản nổi bật"
         aria-roledescription="carousel"
+        onMouseEnter={() => setPromoHovered(true)}
+        onMouseLeave={() => setPromoHovered(false)}
+        onFocusCapture={() => setPromoFocused(true)}
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+            setPromoFocused(false);
+        }}
       >
         <div className="promo-topline">
           <span>✦ HỒ SƠ ĐƯỢC CHỌN</span>

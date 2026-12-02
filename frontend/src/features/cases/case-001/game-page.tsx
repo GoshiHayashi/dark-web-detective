@@ -15,6 +15,7 @@ import {
   type Screen,
 } from "./game";
 const SESSION_STORAGE = "dwd-case-session-v1";
+const GAME_STATE_HANDOFF = "dwd-case-state-handoff-v1";
 const CASE_SLUG = "case-001";
 const API = (
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"
@@ -341,7 +342,11 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   useEffect(() => {
     let live = true;
     (async () => {
+      let serverStateLoaded = false;
+      let handoffState: Partial<GameState> | null = null;
       try {
+        const handoff = sessionStorage.getItem(GAME_STATE_HANDOFF);
+        if (handoff) handoffState = JSON.parse(handoff) as Partial<GameState>;
         const raw = sessionStorage.getItem(SESSION_STORAGE);
         if (raw) {
           const saved = JSON.parse(raw) as { id?: string; token?: string };
@@ -354,8 +359,9 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
               const d = await r.json();
               if (live) {
                 setSessionId(d.id);
-                setG({ ...initialState, ...d.state, screen: initialScreen });
+                setG({ ...initialState, ...d.state, ...handoffState, screen: initialScreen });
                 lastSavedRef.current = JSON.stringify(d.state);
+                serverStateLoaded = true;
               }
             } else {
               sessionStorage.removeItem(SESSION_STORAGE);
@@ -365,13 +371,25 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
         }
       } catch {
       } finally {
-        if (live) setHydrated(true);
+        if (live) {
+          if (!serverStateLoaded && handoffState)
+            setG({ ...initialState, ...handoffState, screen: initialScreen });
+          setHydrated(true);
+        }
       }
     })();
     return () => {
       live = false;
     };
   }, [initialScreen]);
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      sessionStorage.setItem(GAME_STATE_HANDOFF, JSON.stringify(g));
+    } catch {
+      // API session persistence remains available if this temporary cache is blocked.
+    }
+  }, [g, hydrated]);
   useEffect(() => {
     setReducedMotion(
       window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -726,18 +744,35 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
     });
     setSceneToast(`${reason} −${seconds} giây.`);
   };
-  const startInvestigation = () => {
+  const startInvestigation = async () => {
     if (g.investigationStarted) {
       go("kitchen");
       return;
     }
     setNow(0);
-    setG((current) => ({
-      ...current,
+    const nextState: GameState = {
+      ...g,
       screen: "kitchen",
       investigationStarted: true,
       timeRemaining: 1800,
-    }));
+    };
+    try {
+      const id = await ensureSession();
+      const response = await fetch(`${API}/api/sessions/${id}`, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          "x-game-session-token": sessionTokenRef.current,
+        },
+        body: JSON.stringify({ state: nextState }),
+      });
+      if (!response.ok) throw new Error("session_state_save_failed");
+      lastSavedRef.current = JSON.stringify(nextState);
+      setG(nextState);
+    } catch {
+      setSceneToast("Không lưu được phiên điều tra lên máy chủ.");
+      setG(nextState);
+    }
     setSelectedKitchenItem("");
     setSelectedKitchenPair("");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -774,6 +809,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
       () => {
         if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
         sessionStorage.removeItem(SESSION_STORAGE);
+        sessionStorage.removeItem(GAME_STATE_HANDOFF);
         sessionTokenRef.current = "";
         lastSavedRef.current = "";
         setSessionId("");
@@ -1086,6 +1122,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   const reset = () => {
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
     sessionStorage.removeItem(SESSION_STORAGE);
+    sessionStorage.removeItem(GAME_STATE_HANDOFF);
     sessionTokenRef.current = "";
     lastSavedRef.current = "";
     setG({ ...initialState, screen: "home" });

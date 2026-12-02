@@ -23,5 +23,5 @@ export default async function Case001Route({
   const { screen: route } = await params;
   const screen = routes[route];
   if (!screen) notFound();
-  return <GamePage key={screen} initialScreen={screen} />;
+  return <GamePage initialScreen={screen} />;
 }
