@@ -25,15 +25,17 @@ Mặc định: http://localhost:3001. Cấu hình API trong `frontend/.env.local
 NEXT_PUBLIC_API_URL=http://localhost:4000
 ```
 
-## Backend
+## Backend và lưu trữ
 
-Express REST API + SQLite tại `backend/`.
+Express REST API tại `backend/`, lưu tiến trình vào Supabase Postgres qua API server-side.
 
 ```bash
 npm run dev:backend
 ```
 
-Mặc định: http://localhost:4000. API health: `/api/health`. Cấu hình backend qua `backend/.env` (xem `.env.example`). CORS cho phép `FRONTEND_ORIGIN`.
+Mặc định: http://localhost:4000. API health: `/api/health`. Cấu hình backend qua `backend/.env` (sao chép từ `.env.example`): `SUPABASE_URL` và `SUPABASE_SECRET_KEY`. Secret key chỉ được đặt trong backend, không dùng tiền tố `NEXT_PUBLIC_`. CORS cho phép `FRONTEND_ORIGIN`.
+
+Migration Supabase ở `supabase/migrations/20261202000000_game_storage.sql`. Migration tạo `cases`, `case_sessions`, `case_reports`, `case_assets`, bật RLS, giới hạn quyền cho backend và seed Case #001. Chạy `npm run publish:case-assets -w backend` để đồng bộ nội dung case và ảnh trong `frontend/public/assets/pixel/` lên bảng `cases` và bucket public `case-assets`. Frontend tải nội dung qua `GET /api/cases/:slug`; ảnh được phục vụ từ Supabase Storage. Session game hiện là phiên khách; mã phiên và token bearer được giữ trong `sessionStorage`, còn trạng thái game được tải/lưu qua API. Có thể nối `case_sessions.user_id` với Supabase Auth khi thêm đăng nhập người chơi.
 
 ## Chạy cả hai
 
@@ -48,4 +50,4 @@ npm run build
 npm run lint
 ```
 
-Database SQLite được tạo tại `backend/data/dark-web-detective.sqlite`. Vụ án, nhân vật, tài khoản và nhật ký đều là dữ liệu giả lập; không có tích hợp hệ thống bên ngoài.
+Nội dung nguồn Case #001 nằm trong frontend để tiện chỉnh sửa; script đồng bộ xuất bản nội dung đó lên `cases.content`. Các case mới có thể lưu nội dung riêng theo slug và phiên bản trong cùng cấu trúc; `case_sessions.state` lưu tiến trình theo từng case, `case_assets` lập chỉ mục ảnh, và `case_reports` lưu kết quả đã nộp.
