@@ -164,6 +164,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   const [tutorialLinked, setTutorialLinked] = useState(false);
   const [selectedKitchenItem, setSelectedKitchenItem] = useState("");
   const [selectedKitchenPair, setSelectedKitchenPair] = useState("");
+  const [itemHelpOpen, setItemHelpOpen] = useState(false);
   const [storyCharacters, setStoryCharacters] = useState(0);
   const [lockInput, setLockInput] = useState("");
   const [securityRemaining, setSecurityRemaining] = useState(60);
@@ -427,6 +428,7 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
   };
   const selectKitchenItem = (id: string) => {
     setSelectedKitchenItem(id);
+    setItemHelpOpen(false);
     const picked = kitchenObjects.find((item) => item.id === id);
     if (!picked || (picked.kind !== "red" && picked.kind !== "blue")) return;
     if (!selectedKitchenPair) {
@@ -753,17 +755,13 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
         <main className="scene-layout">
           <div className="page-head scene-heading">
             <div><div className="eyebrow">MISSION 01 / CRIME SCENE</div><h1 className="display">Phòng bếp — tìm dấu vết</h1><p>Click từng khu vực để kiểm tra. Thu thập đủ 5 manh mối trước khi rời hiện trường.</p></div>
-            <div className="stat"><strong>{g.kitchenClues.length}/5</strong><small>MANH MỐI</small></div>
           </div>
           <div className="scene-columns">
             <section className="kitchen-stage" aria-label="Phòng bếp có thể tương tác">
               <div className="scene-window"><span>MONDAY · 12:00 PM</span><i /></div>
               <div className="kitchen-neon">BREAK ROOM</div>
-              <div className="kitchen-table"><Image unoptimized src="/assets/pixel/evidence/cake-missing.png" alt="Bệ bánh trống còn sót vài vụn bánh" width={112} height={82} /><small>HERE WAS A CAKE</small></div>
               {kitchenObjects.map((object) => (
                 <button key={object.id} className={`hotspot hotspot-${object.kind} ${object.position} ${g.kitchenClues.includes(object.id) ? "found" : ""} ${selectedKitchenItem === object.id ? "is-selected" : ""}`} onClick={() => selectKitchenItem(object.id)} aria-label={`Kiểm tra ${object.name}`}>
-                  <Image unoptimized className="hotspot-art" src={object.id === "MAP" ? "/assets/pixel/scenes/office-map-fragment.png" : object.id === "K01" ? "/assets/pixel/scenes/refrigerator.png" : object.id === "K02" ? "/assets/pixel/evidence/fork-cream-crumbs.png" : object.id === "K03" ? "/assets/pixel/evidence/trash-bin-tissue.png" : "/assets/pixel/evidence/greeting-card-and-cake-photo.png"} alt="" width={86} height={60} />
-                  <span>{object.marker}</span><small>{object.name}{g.kitchenClues.includes(object.id) ? " · ĐÃ GHI" : ""}</small>
                 </button>
               ))}
               <div className="scene-character" aria-hidden="true"><Image unoptimized src="/assets/pixel/characters/player/idle.png" alt="" width={106} height={124} /></div>
@@ -782,17 +780,19 @@ export default function GamePage({ initialScreen }: { initialScreen: Screen }) {
             </aside>
           </div>
           <section className="room-item-tray" aria-label="Vật phẩm trong phòng bếp">
-            <div className="room-item-heading"><div><span className="eyebrow">VẬT PHẨM TRONG PHÒNG</span><h2>Chọn một dấu vết</h2></div><div className="item-legend"><span className="item-info">Thông tin</span><span className="item-interactive">Tương tác</span><span className="item-code">Nhập mã</span><span className="item-red">Đỏ ↔ xanh</span></div></div>
-            <div className="room-item-list">{kitchenObjects.map((item) => {
-              const image = item.id === "MAP" ? "/assets/pixel/scenes/office-map-fragment.png" : item.id === "K01" ? evidenceArtwork.K01 : item.id === "K02" ? evidenceArtwork.K02 : item.id === "K03" ? "/assets/pixel/evidence/trash-bin-tissue.png" : "/assets/pixel/evidence/K04-greeting-card.png";
-              return <button key={item.id} type="button" className={`room-item-card item-${item.kind} ${selectedKitchenItem === item.id ? "active" : ""} ${g.kitchenClues.includes(item.id) ? "collected" : ""}`} onClick={() => selectKitchenItem(item.id)} aria-pressed={selectedKitchenItem === item.id}>
-                <Image unoptimized src={image} alt="" width={80} height={56} /><span>{item.name}</span><small>{g.kitchenClues.includes(item.id) ? "ĐÃ GHI NHẬN" : selectedKitchenPair === item.id ? "ĐANG CHỌN · TÌM VẬT PHẨM CÒN LẠI" : item.kind === "info" ? "THÔNG TIN" : item.kind === "red" ? "ĐỎ · GHÉP VỚI XANH" : item.kind === "blue" ? "XANH · GHÉP VỚI ĐỎ" : "TƯƠNG TÁC"}</small>
-              </button>;
-            })}</div>
-            {selectedKitchenItem && (() => { const item = kitchenObjects.find((entry) => entry.id === selectedKitchenItem)!; const image = item.id === "MAP" ? "/assets/pixel/scenes/office-map-fragment.png" : item.id === "K01" ? evidenceArtwork.K01 : item.id === "K02" ? evidenceArtwork.K02 : item.id === "K03" ? "/assets/pixel/evidence/trash-bin-tissue.png" : "/assets/pixel/evidence/K04-greeting-card.png"; const found = g.kitchenClues.includes(item.id); return <div className={`selected-room-item item-${item.kind}`}>
-              <Image unoptimized className="selected-item-art" src={image} alt="" width={120} height={84} /><div><span className="micro">{item.id === "MAP" ? "BẢN ĐỒ CÔNG TY" : `VẬT PHẨM ${item.id}`}</span><h3>{item.name}</h3><p>{item.clue}</p></div>
+            <div className="room-item-heading"><div><span className="eyebrow">VẬT PHẨM TRONG PHÒNG</span><h2>Chọn một dấu vết</h2></div><button type="button" className="item-help-button" aria-label="Hướng dẫn màu vật phẩm" aria-expanded={itemHelpOpen} aria-controls="item-color-guide" onClick={() => setItemHelpOpen((open) => !open)}>!</button></div>
+            {itemHelpOpen && <aside id="item-color-guide" className="item-color-guide" aria-label="Hướng dẫn màu vật phẩm">
+              <h3>Hướng dẫn tương tác</h3>
+              <p><span className="guide-swatch item-info" /> <strong>Xám · Thông tin:</strong> đọc dấu vết rồi lưu vào hồ sơ.</p>
+              <p><span className="guide-swatch item-interactive" /> <strong>Xanh lá · Tương tác:</strong> mở vật thể để ghi nhận manh mối.</p>
+              <p><span className="guide-swatch item-code" /> <strong>Vàng · Nhập mã:</strong> dùng mã tìm được để mở khóa.</p>
+              <p><span className="guide-swatch item-red" /> <strong>Đỏ ↔ xanh dương:</strong> chọn hai vật phẩm cùng cặp để đối chiếu; thao tác sai sẽ trừ thời gian.</p>
+            </aside>}
+            {selectedKitchenItem ? (() => { const item = kitchenObjects.find((entry) => entry.id === selectedKitchenItem)!; const found = g.kitchenClues.includes(item.id); return <div className={`selected-room-item item-${item.kind}`}>
+              <div><span className="micro">{item.id === "MAP" ? "BẢN ĐỒ CÔNG TY · THÔNG TIN" : `VẬT PHẨM ${item.id} · ${item.kind === "info" ? "THÔNG TIN" : item.kind === "green" ? "TƯƠNG TÁC" : item.kind === "red" ? "ĐỎ · CẦN GHÉP VỚI XANH DƯƠNG" : "XANH DƯƠNG · CẦN GHÉP VỚI ĐỎ"}`}</span><h3>{item.name}</h3><p>{item.clue}</p>{(item.kind === "red" || item.kind === "blue") && !found && <p className="pair-instruction">{selectedKitchenPair === item.id ? "Đã chọn vật phẩm này. Hãy bấm vào vật phẩm màu còn lại trong phòng." : "Bấm vào vật phẩm màu đối diện để ghép dấu vết."}</p>}</div>
               {(item.kind === "green" || item.kind === "info") && <button className={`btn ${item.kind === "info" ? "item-info-action" : "btn-primary"}`} disabled={found} onClick={() => collectKitchenClue(item.id)}>{found ? "ĐÃ GHI NHẬN" : item.kind === "info" ? "LƯU THÔNG TIN" : "MỞ VÀ GHI NHẬN"}</button>}
-            </div>; })()}
+              {(item.kind === "red" || item.kind === "blue") && found && <span className="item-collected-label">ĐÃ GHI NHẬN CẢ CẶP</span>}
+            </div>; })() : <p className="room-item-empty">Bấm vào vùng sáng trong căn phòng để xem thông tin vật phẩm.</p>}
             {sceneToast && <div className="room-item-feedback" role="status">{sceneToast}</div>}
           </section>
           {stepNav}
